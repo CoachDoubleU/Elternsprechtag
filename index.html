@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Sperrt jede Netzwerkverbindung: die App kann nichts senden oder laden -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self'; manifest-src 'self'; media-src blob: mediastream:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="theme-color" content="#2f5d50">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Elternsprechtag Notizen</title>
+<style>
+  :root{
+    --bg:#f6f5f1; --card:#fff; --ink:#1f2422; --muted:#6b726f; --line:#e2e0d8;
+    --accent:#2f5d50; --accent-ink:#fff; --danger:#b3412f; --rec:#c8372d;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#171a19; --card:#222624; --ink:#eef0ee; --muted:#9aa29e; --line:#353a37; --accent:#6fb39f; --accent-ink:#0f1513; }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  header{position:sticky;top:0;z-index:5;background:var(--accent);color:var(--accent-ink);padding:calc(10px + env(safe-area-inset-top)) 16px 0}
+  header h1{margin:0 0 8px;font-size:1.15rem;font-weight:650}
+  nav{display:flex;gap:4px}
+  nav button{flex:1;border:0;background:transparent;color:inherit;opacity:.7;padding:10px 0 12px;font:inherit;font-weight:600;border-bottom:3px solid transparent}
+  nav button.active{opacity:1;border-bottom-color:currentColor}
+  main{max-width:680px;margin:0 auto;padding:16px 14px calc(40px + env(safe-area-inset-bottom))}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+  label{display:block;font-size:.85rem;font-weight:600;color:var(--muted);margin:12px 0 4px}
+  label:first-child{margin-top:0}
+  input,textarea,select{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px}
+  textarea{min-height:170px;resize:vertical}
+  input:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  .row{display:flex;gap:10px}
+  .row>div{flex:1;min-width:0}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:11px;padding:12px 16px;font:inherit;font-weight:600;background:var(--accent);color:var(--accent-ink);cursor:pointer}
+  .btn.secondary{background:transparent;color:var(--accent);border:1.5px solid var(--accent)}
+  .btn.danger{background:transparent;color:var(--danger);border:1.5px solid var(--danger)}
+  .btn.small{padding:7px 11px;font-size:.88rem}
+  .btn.block{width:100%}
+  .btn.rec{background:var(--rec);color:#fff}
+  .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .hint{font-size:.85rem;color:var(--muted);margin:6px 0 0}
+  .banner{background:#fff4d6;color:#5a4300;border:1px solid #e8cf86;border-radius:10px;padding:10px 12px;font-size:.9rem;margin-bottom:14px}
+  .time-chip{display:inline-block;font-size:.85rem;background:var(--bg);border:1px solid var(--line);border-radius:20px;padding:3px 10px;color:var(--muted)}
+  .hidden{display:none!important}
+  .pulse{animation:p 1s infinite}
+  @keyframes p{50%{opacity:.45}}
+  audio{width:100%;margin-top:8px}
+  /* Protokoll */
+  .proto-head h2{margin:0 0 2px;font-size:1.25rem}
+  .proto-head p{margin:0;color:var(--muted)}
+  .entry{border-top:1px solid var(--line);padding:14px 0}
+  .entry:first-of-type{border-top:0}
+  .entry h3{margin:0;font-size:1.05rem}
+  .entry .meta{color:var(--muted);font-size:.9rem;margin:2px 0 8px}
+  .entry .text{white-space:pre-wrap}
+  .entry .tools{display:flex;gap:8px;margin-top:10px}
+  .empty{color:var(--muted);text-align:center;padding:30px 10px}
+  .toast{position:fixed;left:50%;top:calc(120px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:20px;font-size:.92rem;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.show{opacity:1}
+  @media print{
+    header,.no-print,.entry .tools,.toast,audio{display:none!important}
+    body{background:#fff;color:#000}
+    main{padding:0}
+    .card{border:0;padding:0}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Elternsprechtag Notizen</h1>
+  <nav>
+    <button id="tab-new" class="active" data-view="new">Neue Notiz</button>
+    <button id="tab-proto" data-view="proto">Protokoll</button>
+    <button id="tab-more" data-view="more">Daten</button>
+  </nav>
+</header>
+
+<main>
+  <div id="storage-banner" class="banner hidden"></div>
+
+  <!-- ============ NEUE NOTIZ ============ -->
+  <section id="view-new">
+    <div class="card">
+      <form id="form">
+        <input type="hidden" id="f-id">
+        <div class="row">
+          <div>
+            <label for="f-datum">Datum</label>
+            <input type="date" id="f-datum" required>
+          </div>
+          <div>
+            <label for="f-zeit">Uhrzeit</label>
+            <input type="time" id="f-zeit" required>
+          </div>
+        </div>
+        <p class="hint">Die Uhrzeit wird automatisch gesetzt, sobald du mit der Notiz beginnst. Du kannst sie bei Bedarf ändern.</p>
+
+        <label for="f-kind">Kind / Klasse (optional)</label>
+        <input id="f-kind" list="dl-kind" autocomplete="off" placeholder="z. B. Lena, 7b">
+
+        <label for="f-lehrer">Name der Lehrkraft</label>
+        <input id="f-lehrer" list="dl-lehrer" autocomplete="off" required placeholder="z. B. Frau Schneider">
+
+        <label for="f-fach">Fach</label>
+        <input id="f-fach" list="dl-fach" autocomplete="off" required placeholder="z. B. Mathematik">
+
+        <label for="f-notiz">Notizen</label>
+        <textarea id="f-notiz" placeholder="Tippe hier hinein und nutze das Mikrofon-Symbol deiner Handy-Tastatur zum Diktieren."></textarea>
+        <p class="hint">Tipp: Das Mikrofon auf der Tastatur (nicht in der App) wandelt deine Sprache in Text um. Das klappt in jedem Feld, auch bei Name, Klasse, Lehrkraft und Fach.</p>
+
+        <!-- Optionale Audioaufnahme -->
+        <div id="audio-box" class="no-print">
+          <label>Sprachaufnahme (optional, bleibt nur auf dem Handy)</label>
+          <button type="button" id="btn-rec" class="btn secondary block">● Aufnahme starten</button>
+          <label class="btn secondary block" id="btn-ext" style="margin-top:8px;color:var(--accent)">📎 Vorhandene Aufnahme anhängen
+            <input type="file" id="f-audio" accept="audio/*" class="hidden">
+          </label>
+          <p class="hint" id="rec-hint">Beim ersten Mal fragt das Handy, ob die App das Mikrofon nutzen darf. Tippe auf „Zulassen“.</p>
+          <audio id="audio-preview" controls class="hidden"></audio>
+          <button type="button" id="btn-audio-del" class="btn danger small hidden" style="margin-top:8px">Aufnahme entfernen</button>
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="btn" id="btn-save" style="flex:1">Speichern</button>
+          <button type="button" class="btn secondary" id="btn-reset">Leeren</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- ============ PROTOKOLL ============ -->
+  <section id="view-proto" class="hidden">
+    <div class="card no-print">
+      <label for="p-datum">Sprechtag auswählen</label>
+      <select id="p-datum"></select>
+      <div class="actions">
+        <button class="btn small" id="btn-print">Drucken / als PDF</button>
+        <button class="btn small secondary" id="btn-copy">Text kopieren</button>
+        <button class="btn small secondary" id="btn-share">Teilen</button>
+      </div>
+    </div>
+    <div class="card" id="proto"></div>
+  </section>
+
+  <!-- ============ DATEN ============ -->
+  <section id="view-more" class="hidden">
+    <div class="card">
+      <h3 style="margin-top:0">Datensicherung</h3>
+      <p class="hint" style="margin-top:0">Alle Notizen liegen ausschließlich im Speicher dieses Browsers auf deinem Handy. Wenn du die Browserdaten löschst, sind auch die Notizen weg. Erstelle daher ab und zu eine Sicherung.</p>
+      <div class="actions">
+        <button class="btn small" id="btn-export">Sicherung speichern</button>
+        <label class="btn small secondary" style="margin:0;color:var(--accent)">
+          Sicherung laden
+          <input type="file" id="f-import" accept="application/json,.json" class="hidden">
+        </label>
+      </div>
+      <p class="hint">Sprachaufnahmen werden in der Sicherung mitgespeichert.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Datenschutz</h3>
+      <p class="hint" style="margin-top:0">Diese App enthält eine technische Sperre (Content Security Policy), die jede Netzwerkverbindung blockiert. Es werden keine Daten an Claude, Google oder andere Dienste übertragen.</p>
+      <p class="hint">Hinweis: Die Diktierfunktion der Tastatur gehört zu deinem Handy, nicht zu dieser App. Ob sie offline arbeitet, hängt von den Einstellungen deiner Tastatur ab.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Alles löschen</h3>
+      <button class="btn danger small" id="btn-wipe">Alle Notizen löschen</button>
+    </div>
+  </section>
+</main>
+
+<datalist id="dl-lehrer"></datalist>
+<datalist id="dl-kind"></datalist>
+<datalist id="dl-fach">
+  <option>Deutsch</option><option>Mathematik</option><option>Englisch</option><option>Französisch</option>
+  <option>Latein</option><option>Spanisch</option><option>Biologie</option><option>Chemie</option>
+  <option>Physik</option><option>Geschichte</option><option>Erdkunde</option><option>Politik</option>
+  <option>Sozialkunde</option><option>Wirtschaft</option><option>Informatik</option><option>Kunst</option>
+  <option>Musik</option><option>Sport</option><option>Religion</option><option>Ethik</option>
+  <option>Sachunterricht</option><option>Technik</option><option>Klassenleitung</option>
+</datalist>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+/* ---------------- Hilfsfunktionen ---------------- */
+const $ = s => document.querySelector(s);
+const pad = n => String(n).padStart(2,"0");
+const todayISO = () => { const d=new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
+const nowHM = () => { const d=new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const fmtDate = iso => { if(!iso) return ""; const [y,m,d]=iso.split("-"); const dt=new Date(+y,+m-1,+d);
+  return dt.toLocaleDateString("de-DE",{weekday:"long",day:"2-digit",month:"long",year:"numeric"}); };
+const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove("show"),2200); }
+
+/* ---------------- Speicher (IndexedDB, Fallback localStorage, Fallback RAM) ---------------- */
+const Store = {
+  mode:"memory", db:null, mem:[],
+  async init(){
+    try{
+      this.db = await new Promise((res,rej)=>{
+        const r = indexedDB.open("elternsprechtag",1);
+        r.onupgradeneeded = () => r.result.createObjectStore("eintraege",{keyPath:"id"});
+        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+      });
+      // Test-Schreibvorgang
+      await this._tx("readwrite", s=>s.put({id:"__test"})); await this._tx("readwrite", s=>s.delete("__test"));
+      this.mode="idb"; return;
+    }catch(e){ this.db=null; }
+    try{ localStorage.setItem("__t","1"); localStorage.removeItem("__t"); this.mode="ls"; return; }catch(e){}
+    this.mode="memory";
+  },
+  _tx(m,fn){ return new Promise((res,rej)=>{ const tx=this.db.transaction("eintraege",m); const r=fn(tx.objectStore("eintraege"));
+    tx.oncomplete=()=>res(r&&r.result); tx.onerror=()=>rej(tx.error); }); },
+  async all(){
+    if(this.mode==="idb") return (await this._tx("readonly",s=>s.getAll())) || [];
+    if(this.mode==="ls"){ try{ return JSON.parse(localStorage.getItem("eintraege")||"[]"); }catch(e){ return []; } }
+    return this.mem.slice();
+  },
+  async put(e){
+    if(this.mode==="idb") return this._tx("readwrite",s=>s.put(e));
+    const list=(await this.all()).filter(x=>x.id!==e.id); const copy={...e}; delete copy.audio; list.push(this.mode==="ls"?copy:e);
+    if(this.mode==="ls") localStorage.setItem("eintraege",JSON.stringify(list)); else this.mem=list;
+  },
+  async del(id){
+    if(this.mode==="idb") return this._tx("readwrite",s=>s.delete(id));
+    const list=(await this.all()).filter(x=>x.id!==id);
+    if(this.mode==="ls") localStorage.setItem("eintraege",JSON.stringify(list)); else this.mem=list;
+  },
+  async clear(){
+    if(this.mode==="idb") return this._tx("readwrite",s=>s.clear());
+    if(this.mode==="ls") localStorage.removeItem("eintraege"); else this.mem=[];
+  }
+};
+
+/* ---------------- Formular ---------------- */
+let timeTouched=false, currentAudio=null, recorder=null, chunks=[];
+
+function resetForm(keepContext=true){
+  const datum=$("#f-datum").value, kind=$("#f-kind").value;
+  $("#form").reset(); $("#f-id").value="";
+  $("#f-datum").value = keepContext && datum ? datum : todayISO();
+  if(keepContext) $("#f-kind").value = kind;
+  $("#f-zeit").value = nowHM(); timeTouched=false;
+  setAudio(null);
+  $("#btn-save").textContent="Speichern";
+}
+
+// Uhrzeit beim Start der Eingabe automatisch auf "jetzt" setzen
+function stampTime(){ if(!timeTouched && !$("#f-id").value){ $("#f-zeit").value=nowHM(); timeTouched=true; } }
+["#f-lehrer","#f-fach","#f-notiz"].forEach(s=>$(s).addEventListener("focus",stampTime));
+$("#f-zeit").addEventListener("change",()=>{ timeTouched=true; });
+
+// Fach automatisch ergänzen, wenn die Lehrkraft schon bekannt ist
+$("#f-lehrer").addEventListener("change", async ()=>{
+  if($("#f-fach").value) return;
+  const name=$("#f-lehrer").value.trim().toLowerCase(); if(!name) return;
+  const hit=(await Store.all()).filter(e=>e.lehrer.trim().toLowerCase()===name).sort((a,b)=>(b.datum+b.uhrzeit).localeCompare(a.datum+a.uhrzeit))[0];
+  if(hit) $("#f-fach").value=hit.fach;
+});
+
+$("#form").addEventListener("submit", async ev=>{
+  ev.preventDefault();
+  if(recorder && recorder.state==="recording"){ toast("Bitte zuerst die Aufnahme beenden"); return; }
+  const id=$("#f-id").value || uid();
+  const entry={ id, datum:$("#f-datum").value, uhrzeit:$("#f-zeit").value,
+    kind:$("#f-kind").value.trim(), lehrer:$("#f-lehrer").value.trim(), fach:$("#f-fach").value.trim(),
+    notiz:$("#f-notiz").value.trim(), audio: currentAudio || null, geaendert:new Date().toISOString() };
+  await Store.put(entry);
+  const wasEdit=!!$("#f-id").value;
+  resetForm(true); await refreshLists();
+  toast(wasEdit?"Änderung gespeichert":"Notiz gespeichert");
+  if(wasEdit){ $("#p-datum").value=entry.datum; show("proto"); }
+});
+$("#btn-reset").addEventListener("click",()=>resetForm(true));
+
+/* ---------------- Audioaufnahme (lokal) ---------------- */
+function setAudio(blob){
+  currentAudio=blob; const a=$("#audio-preview");
+  if(a.src) URL.revokeObjectURL(a.src);
+  if(blob){ a.src=URL.createObjectURL(blob); a.classList.remove("hidden"); $("#btn-audio-del").classList.remove("hidden"); }
+  else { a.removeAttribute("src"); a.classList.add("hidden"); $("#btn-audio-del").classList.add("hidden"); }
+}
+const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+$("#btn-rec").addEventListener("click", async ()=>{
+  if(Store.mode!=="idb"){ toast("Aufnahmen können hier nicht gespeichert werden"); return; }
+  if(!canRecord){ toast("Aufnahme wird von diesem Browser nicht unterstützt"); return; }
+  const b=$("#btn-rec");
+  if(recorder && recorder.state==="recording"){ recorder.stop(); return; }
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    stampTime(); chunks=[];
+    recorder=new MediaRecorder(stream);
+    recorder.ondataavailable=e=>{ if(e.data.size) chunks.push(e.data); };
+    recorder.onstop=()=>{ stream.getTracks().forEach(t=>t.stop());
+      setAudio(new Blob(chunks,{type:recorder.mimeType||"audio/webm"}));
+      b.textContent="● Neue Aufnahme starten"; b.classList.remove("rec","pulse"); b.classList.add("secondary"); };
+    recorder.start();
+    b.textContent="■ Aufnahme beenden"; b.classList.remove("secondary"); b.classList.add("rec","pulse");
+  }catch(e){
+    b.classList.add("hidden");
+    $("#rec-hint").textContent="Der Browser erlaubt hier keine direkte Aufnahme ("+(e&&e.name||"unbekannt")+"). Nimm mit der Sprachrekorder-App deines Handys auf und hänge die Datei über den Knopf oben an.";
+    toast("Direkte Aufnahme ist hier gesperrt");
+  }
+});
+$("#f-audio").addEventListener("change", ev=>{
+  const f=ev.target.files[0]; if(!f) return;
+  stampTime(); setAudio(f.slice(0,f.size,f.type||"audio/mpeg")); toast("Aufnahme übernommen"); ev.target.value="";
+});
+$("#btn-audio-del").addEventListener("click",()=>setAudio(null));
+
+/* ---------------- Listen & Protokoll ---------------- */
+async function refreshLists(){
+  const all=await Store.all();
+  const uniq=a=>[...new Set(a.filter(Boolean))].sort((x,y)=>x.localeCompare(y,"de"));
+  $("#dl-lehrer").innerHTML=uniq(all.map(e=>e.lehrer)).map(v=>`<option value="${esc(v)}">`).join("");
+  $("#dl-kind").innerHTML=uniq(all.map(e=>e.kind)).map(v=>`<option value="${esc(v)}">`).join("");
+  const dates=uniq(all.map(e=>e.datum)).reverse();
+  const sel=$("#p-datum"), prev=sel.value;
+  sel.innerHTML = dates.length ? dates.map(d=>`<option value="${d}">${esc(fmtDate(d))}</option>`).join("")
+                               : `<option value="">Noch keine Notizen</option>`;
+  if(dates.includes(prev)) sel.value=prev;
+  await renderProto();
+}
+
+async function entriesFor(datum){
+  return (await Store.all()).filter(e=>e.datum===datum)
+    .sort((a,b)=>(a.uhrzeit||"").localeCompare(b.uhrzeit||"") || a.lehrer.localeCompare(b.lehrer,"de"));
+}
+
+async function renderProto(){
+  const datum=$("#p-datum").value, box=$("#proto");
+  if(!datum){ box.innerHTML=`<div class="empty">Noch keine Notizen vorhanden.<br>Lege unter „Neue Notiz“ den ersten Eintrag an.</div>`; return; }
+  const list=await entriesFor(datum);
+  const kinder=[...new Set(list.map(e=>e.kind).filter(Boolean))];
+  let html=`<div class="proto-head"><h2>Protokoll Elternsprechtag</h2><p>${esc(fmtDate(datum))}${kinder.length?` · ${esc(kinder.join(", "))}`:""} · ${list.length} Gespräch${list.length===1?"":"e"}</p></div>`;
+  list.forEach((e,i)=>{
+    html+=`<div class="entry">
+      <h3>${i+1}. ${esc(e.lehrer)}, ${esc(e.fach)}</h3>
+      <div class="meta">${esc(e.uhrzeit)} Uhr${e.kind?` · ${esc(e.kind)}`:""}</div>
+      <div class="text">${e.notiz?esc(e.notiz):"<em>Keine Notizen</em>"}</div>
+      ${e.audio?`<audio controls data-audio="${e.id}"></audio>`:""}
+      <div class="tools"><button class="btn small secondary" data-edit="${e.id}">Bearbeiten</button>
+      <button class="btn small danger" data-del="${e.id}">Löschen</button></div></div>`;
+  });
+  box.innerHTML=html;
+  list.forEach(e=>{ if(e.audio){ const a=box.querySelector(`[data-audio="${e.id}"]`); if(a) a.src=URL.createObjectURL(e.audio); }});
+}
+
+function protoText(list,datum){
+  const kinder=[...new Set(list.map(e=>e.kind).filter(Boolean))];
+  let t=`PROTOKOLL ELTERNSPRECHTAG\n${fmtDate(datum)}${kinder.length?"\nKind: "+kinder.join(", "):""}\n\n`;
+  list.forEach((e,i)=>{ t+=`${i+1}. ${e.lehrer}, ${e.fach} (${e.uhrzeit} Uhr)\n${e.notiz||"Keine Notizen"}\n\n`; });
+  return t.trim();
+}
+
+$("#p-datum").addEventListener("change",renderProto);
+$("#proto").addEventListener("click", async ev=>{
+  const ed=ev.target.dataset.edit, de=ev.target.dataset.del;
+  if(de){ if(confirm("Diesen Eintrag wirklich löschen?")){ await Store.del(de); await refreshLists(); toast("Eintrag gelöscht"); } }
+  if(ed){
+    const e=(await Store.all()).find(x=>x.id===ed); if(!e) return;
+    $("#f-id").value=e.id; $("#f-datum").value=e.datum; $("#f-zeit").value=e.uhrzeit; $("#f-kind").value=e.kind||"";
+    $("#f-lehrer").value=e.lehrer; $("#f-fach").value=e.fach; $("#f-notiz").value=e.notiz; setAudio(e.audio||null);
+    timeTouched=true; $("#btn-save").textContent="Änderung speichern"; show("new"); window.scrollTo(0,0);
+  }
+});
+$("#btn-print").addEventListener("click",()=>window.print());
+$("#btn-copy").addEventListener("click", async ()=>{
+  const d=$("#p-datum").value; if(!d) return; const txt=protoText(await entriesFor(d),d);
+  try{ await navigator.clipboard.writeText(txt); toast("Protokoll kopiert"); }
+  catch(e){ const ta=document.createElement("textarea"); ta.value=txt; document.body.appendChild(ta); ta.select();
+    try{ document.execCommand("copy"); toast("Protokoll kopiert"); }catch(_){ toast("Kopieren nicht möglich"); } ta.remove(); }
+});
+$("#btn-share").addEventListener("click", async ()=>{
+  const d=$("#p-datum").value; if(!d) return; const txt=protoText(await entriesFor(d),d);
+  if(navigator.share){ try{ await navigator.share({title:"Protokoll Elternsprechtag",text:txt}); }catch(e){} }
+  else toast("Teilen nicht verfügbar, bitte „Text kopieren“ nutzen");
+});
+
+/* ---------------- Sicherung ---------------- */
+const blobToDataURL=b=>new Promise(r=>{ const f=new FileReader(); f.onload=()=>r(f.result); f.readAsDataURL(b); });
+const dataURLToBlob=async u=>{ const [h,d]=u.split(","); const mime=(h.match(/data:([^;]+)/)||[])[1]||"audio/webm";
+  const bin=atob(d); const arr=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i); return new Blob([arr],{type:mime}); };
+
+$("#btn-export").addEventListener("click", async ()=>{
+  const all=await Store.all();
+  const out=await Promise.all(all.map(async e=>({...e, audio: e.audio? await blobToDataURL(e.audio):null})));
+  const blob=new Blob([JSON.stringify({app:"elternsprechtag",version:1,eintraege:out},null,1)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`Elternsprechtag-Sicherung-${todayISO()}.json`;
+  document.body.appendChild(a); a.click(); a.remove(); toast("Sicherung erstellt");
+});
+$("#f-import").addEventListener("change", async ev=>{
+  const file=ev.target.files[0]; if(!file) return;
+  try{
+    const data=JSON.parse(await file.text()); if(!Array.isArray(data.eintraege)) throw 0;
+    for(const e of data.eintraege){ await Store.put({...e, audio: e.audio? await dataURLToBlob(e.audio):null}); }
+    await refreshLists(); toast(`${data.eintraege.length} Einträge geladen`);
+  }catch(e){ toast("Datei konnte nicht gelesen werden"); }
+  ev.target.value="";
+});
+$("#btn-wipe").addEventListener("click", async ()=>{
+  if(confirm("Wirklich ALLE Notizen löschen? Das kann nicht rückgängig gemacht werden.")){ await Store.clear(); await refreshLists(); toast("Alle Notizen gelöscht"); }
+});
+
+/* ---------------- Navigation ---------------- */
+function show(v){
+  ["new","proto","more"].forEach(x=>{ $("#view-"+x).classList.toggle("hidden",x!==v); $("#tab-"+x).classList.toggle("active",x===v); });
+  if(v==="proto") renderProto();
+}
+document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>show(b.dataset.view)));
+
+/* ---------------- Start ---------------- */
+(async ()=>{
+  await Store.init();
+  const ban=$("#storage-banner");
+  if(Store.mode==="memory"){ ban.textContent="Achtung: Dieser Browser erlaubt hier kein dauerhaftes Speichern. Notizen gehen beim Schließen verloren. Bitte die Datei mit Chrome oder Firefox öffnen."; ban.classList.remove("hidden"); }
+  else if(Store.mode==="ls"){ ban.textContent="Hinweis: Notizen werden gespeichert, Sprachaufnahmen aber nicht."; ban.classList.remove("hidden"); }
+  if(Store.mode!=="idb") $("#audio-box").classList.add("hidden");
+  else if(!canRecord || window.isSecureContext===false){ $("#btn-rec").classList.add("hidden"); $("#rec-hint").textContent="Nimm mit der Sprachrekorder-App deines Handys auf und hänge die Datei hier an."; }
+  resetForm(false);
+  await refreshLists();
+  // Offline-Betrieb: App-Dateien auf dem Handy zwischenspeichern
+  if("serviceWorker" in navigator && window.isSecureContext && location.protocol.startsWith("http")){ try{ await navigator.serviceWorker.register("sw.js"); }catch(e){} }
+  if(navigator.storage && navigator.storage.persist){ try{ await navigator.storage.persist(); }catch(e){} }
+})();
+</script>
+</body>
+</html>
